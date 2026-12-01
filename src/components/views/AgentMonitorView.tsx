@@ -6,6 +6,7 @@ interface AgentMonitorViewProps {
   state: DashboardState;
   busyAction: string | null;
   onControl: (action: 'start' | 'pause' | 'resume' | 'stop') => Promise<unknown>;
+  onClearExamWarning: () => Promise<unknown>;
 }
 
 const WORKFLOW_STEPS = [
@@ -14,11 +15,17 @@ const WORKFLOW_STEPS = [
   { key: 'question', label: '3. اكتشاف التمرين واستخراج المتطلبات', eventTypes: ['question_detected'] },
   { key: 'analysis', label: '4. تحليل الذكاء الاصطناعي', eventTypes: ['ai_analysis'] },
   { key: 'solution', label: '5. توليد الحل والشرح', eventTypes: ['solution_generated'] },
-  { key: 'test', label: '6. نتائج اختبار الكود المقيد', eventTypes: ['code_test', 'sandbox_test'] },
+  { key: 'test', label: '6. فحص صياغة الكود (التنفيذ معطّل)', eventTypes: ['syntax_checked'] },
   { key: 'save', label: '7. حفظ التقدم في SQLite', eventTypes: ['progress_saved', 'agent_stop'] },
+  { key: 'next', label: '8. تأكيد المستخدم للانتقال للتالي', eventTypes: ['lesson_completed', 'stopping_chapter_reached'] },
 ];
 
-export function AgentMonitorView({ state, busyAction, onControl }: AgentMonitorViewProps) {
+export function AgentMonitorView({
+  state,
+  busyAction,
+  onControl,
+  onClearExamWarning,
+}: AgentMonitorViewProps) {
   const [filter, setFilter] = useState<'all' | 'warning' | 'success'>('all');
 
   const filteredLogs = useMemo(() => {
@@ -35,7 +42,12 @@ export function AgentMonitorView({ state, busyAction, onControl }: AgentMonitorV
 
   return (
     <div className="space-y-6">
-      <AgentControlBar agent={state.agent} busyAction={busyAction} onControl={onControl} />
+      <AgentControlBar
+        agent={state.agent}
+        busyAction={busyAction}
+        onControl={onControl}
+        onClearExamWarning={onClearExamWarning}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Pipeline Steps */}
@@ -82,6 +94,17 @@ export function AgentMonitorView({ state, busyAction, onControl }: AgentMonitorV
                 {state.agent.activeTabIsQureo ? 'نعم — نطاق مصرح به' : 'غير متصل بتبويب QUREO'}
               </span>
             </div>
+            <div>
+              اللغة المرصودة:{' '}
+              <span className="text-slate-200 font-mono">
+                {state.agent.detectedLanguage || 'غير محددة بعد'}
+              </span>
+            </div>
+            {state.agent.awaitingNextConfirmation && (
+              <div className="text-blue-300">
+                بانتظار تأكيدك الصريح في المساعد الذكي أو الإضافة للانتقال إلى الدرس التالي.
+              </div>
+            )}
           </div>
         </section>
 

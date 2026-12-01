@@ -27,6 +27,7 @@ export interface AppSettings {
   aiConnected: boolean;
   hasApiKey: boolean;
   apiKeyMasked: string;
+  secretStorageMode?: string;
   selectedModel: string;
   freeModelsOnly: boolean;
   dailyRequestLimit: number;
@@ -45,6 +46,11 @@ export interface AgentState {
   activeTabTitle: string;
   activeTabIsQureo: boolean;
   examDetected: boolean;
+  detectedLanguage?: string;
+  awaitingNextConfirmation?: boolean;
+  pendingNextUrl?: string;
+  pendingNextLabel?: string;
+  lastQuestionId?: number | null;
   lastError: string;
   updatedAt: string;
 }
@@ -121,9 +127,13 @@ export interface AIModelOption {
 }
 
 export interface SandboxResult {
-  passed: boolean;
+  executed: boolean;
+  disabled: boolean;
+  syntaxValid: boolean;
+  passed: boolean | null;
   stdout: string;
   stderr: string;
-  exitCode: number;
+  exitCode: number | null;
   timedOut: boolean;
+  reason?: string;
 }

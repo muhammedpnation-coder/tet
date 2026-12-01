@@ -25,6 +25,10 @@
           <span id="tabStatus" class="value truncate">جاري الفحص...</span>
         </div>
         <div class="row">
+          <span class="label">الموضع واللغة</span>
+          <span id="metaStatus" class="value muted">—</span>
+        </div>
+        <div class="row">
           <span class="label">النشاط الحالي</span>
           <span id="activityText" class="value muted">جاهز</span>
         </div>
@@ -41,8 +45,13 @@
       <section class="confirm-box">
         <label class="checkbox-row">
           <input id="confirmCheckbox" type="checkbox" />
-          <span>أؤكد إرسال نص التمرين الظاهر إلى لوحة التحكم المحلية فقط (بدون اختبارات رسمية).</span>
+          <span>أؤكد إرسال نص التمرين والكود الظاهر إلى لوحة التحكم المحلية فقط (بدون اختبارات رسمية).</span>
         </label>
+      </section>
+
+      <section id="nextLessonPanel" class="confirm-box hidden">
+        <p class="next-label" id="nextLessonInfo">يتوفر رابط درس تدريبي تالي مسموح به.</p>
+        <button id="nextLessonBtn" class="btn btn-primary full-width">تأكيد الانتقال إلى الدرس التالي المسموح به</button>
       </section>
 
       <div class="actions">

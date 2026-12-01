@@ -1,10 +1,14 @@
 const connStatusEl = document.getElementById("connStatus");
 const tabStatusEl = document.getElementById("tabStatus");
+const metaStatusEl = document.getElementById("metaStatus");
 const activityTextEl = document.getElementById("activityText");
 const activityDotEl = document.getElementById("activityDot");
 const portInputEl = document.getElementById("portInput");
 const savePortBtn = document.getElementById("savePortBtn");
 const confirmCheckbox = document.getElementById("confirmCheckbox");
+const nextLessonPanel = document.getElementById("nextLessonPanel");
+const nextLessonInfo = document.getElementById("nextLessonInfo");
+const nextLessonBtn = document.getElementById("nextLessonBtn");
 const connectBtn = document.getElementById("connectBtn");
 const extractBtn = document.getElementById("extractBtn");
 const pauseBtn = document.getElementById("pauseBtn");
@@ -14,14 +18,39 @@ const feedbackEl = document.getElementById("feedback");
 function renderState(s) {
   if (!s) return;
   portInputEl.value = s.localPort || 8000;
-  connStatusEl.textContent = s.connected ? (s.paused ? "متصل (متوقف مؤقتاً)" : "متصل محلياً") : "غير متصل";
+  connStatusEl.textContent = s.connected
+    ? s.paused
+      ? "متصل (متوقف مؤقتاً)"
+      : "متصل محلياً"
+    : s.desiredConnection
+      ? "جاري إعادة الاتصال..."
+      : "غير متصل";
   tabStatusEl.textContent = s.activeTabIsQureo
     ? `QUREO: ${s.activeTabTitle || "تبويب نشط"}`
     : "ليس تبويب QUREO";
-  activityTextEl.textContent = s.lastActivity || "جاهز";
+
+  const ch = s.detectedChapter || s.currentChapter || "—";
+  const ls = s.detectedLesson || s.currentLesson || "—";
+  const lang = s.detectedLanguage ? ` · ${s.detectedLanguage}` : "";
+  const editorFlag = s.hasEditorCode ? " · كود ظاهر" : "";
+  metaStatusEl.textContent = s.activeTabIsQureo ? `ف${ch} د${ls}${lang}${editorFlag}` : "—";
+
+  activityTextEl.textContent = s.examWarning
+    ? "تم رصد مؤشر اختبار رسمي — محظور"
+    : s.lastActivity || "جاهز";
   pauseBtn.textContent = s.paused ? "استئناف" : "إيقاف مؤقت";
 
-  activityDotEl.className = "dot " + (s.paused ? "dot-paused" : s.connected ? "dot-connected" : "dot-idle");
+  activityDotEl.className =
+    "dot " + (s.paused || s.examWarning ? "dot-paused" : s.connected ? "dot-connected" : "dot-idle");
+
+  const nextUrl = s.pendingNextUrl || s.nextLessonUrl;
+  const nextLabel = s.pendingNextLabel || s.nextLessonLabel || "الدرس التالي";
+  if (s.activeTabIsQureo && nextUrl && !s.examWarning) {
+    nextLessonPanel.classList.remove("hidden");
+    nextLessonInfo.textContent = `التالي المتاح: ${nextLabel}`;
+  } else {
+    nextLessonPanel.classList.add("hidden");
+  }
 }
 
 function sendMsg(payload) {
@@ -61,6 +90,13 @@ extractBtn.addEventListener("click", async () => {
   if (res.state) renderState(res.state);
 });
 
+nextLessonBtn.addEventListener("click", async () => {
+  feedbackEl.textContent = "جاري فتح الدرس التدريبي التالي بتأكيدك...";
+  const res = await sendMsg({ type: "NAVIGATE_NEXT_LESSON", userConfirmed: true });
+  feedbackEl.textContent = res.ok ? "تم الانتقال إلى الدرس التالي المسموح به." : res.error;
+  if (res.state) renderState(res.state);
+});
+
 pauseBtn.addEventListener("click", async () => {
   const res = await sendMsg({ type: "TOGGLE_PAUSE" });
   feedbackEl.textContent = res.ok ? "تم تحديث حالة الإيقاف المؤقت." : res.error;
@@ -71,6 +107,12 @@ disconnectBtn.addEventListener("click", async () => {
   const res = await sendMsg({ type: "DISCONNECT" });
   feedbackEl.textContent = "تم قطع الاتصال.";
   if (res.state) renderState(res.state);
+});
+
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "local" && changes.qureoBridgeState && changes.qureoBridgeState.newValue) {
+    renderState(changes.qureoBridgeState.newValue);
+  }
 });
 
 refresh();

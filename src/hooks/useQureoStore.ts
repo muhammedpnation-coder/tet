@@ -163,6 +163,7 @@ export function useQureoStore() {
     questionText: string;
     sourceUrl?: string;
     codeToTest?: string;
+    editorCode?: string;
     language: 'python' | 'javascript';
   }) => {
     const res = await requestJson<{
@@ -173,6 +174,35 @@ export function useQureoStore() {
       '/api/practice/analyze',
       { method: 'POST', body: JSON.stringify(payload) },
       'analyze'
+    );
+    if (res.state) setState(res.state);
+    return res;
+  };
+
+  const confirmNextLesson = async (payload: {
+    userConfirmed: boolean;
+    chapterNumber?: number;
+    lessonNumber?: number;
+    questionId?: number | null;
+    summary?: string;
+    nextLessonUrl?: string;
+    advanceToNextChapter?: boolean;
+  }) => {
+    const res = await requestJson<{
+      ok: boolean;
+      result: {
+        ok: boolean;
+        reachedStoppingChapter: boolean;
+        completedChapter: number;
+        completedLesson: number;
+        nextChapter: number;
+        nextLesson: number;
+      };
+      state: DashboardState;
+    }>(
+      '/api/practice/confirm-next',
+      { method: 'POST', body: JSON.stringify(payload) },
+      'confirm_next'
     );
     if (res.state) setState(res.state);
     return res;
@@ -218,6 +248,16 @@ export function useQureoStore() {
     return res.models;
   };
 
+  const clearExamWarning = async () => {
+    const res = await requestJson<{ state: DashboardState }>(
+      '/api/agent/clear-exam-warning',
+      { method: 'POST' },
+      'clear_exam_warning'
+    );
+    if (res.state) setState(res.state);
+    return res;
+  };
+
   return {
     state,
     loading,
@@ -226,11 +266,13 @@ export function useQureoStore() {
     busyAction,
     refresh: fetchState,
     controlAgent,
+    clearExamWarning,
     updatePosition,
     saveChapter,
     saveLesson,
     completeLesson,
     analyzePractice,
+    confirmNextLesson,
     testSandbox,
     saveAiSettings,
     testAiConnection,

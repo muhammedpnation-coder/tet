@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { DashboardState, QuestionRecord } from '../../types';
 
 interface HistoryProgressProps {
@@ -24,6 +24,23 @@ export function HistoryProgressViews({
   const [selectedQuestion, setSelectedQuestion] = useState<QuestionRecord | null>(
     state.questions[0] || null
   );
+
+  useEffect(() => {
+    if (state.questions.length === 0) {
+      setSelectedQuestion(null);
+      return;
+    }
+    if (!selectedQuestion) {
+      setSelectedQuestion(state.questions[0]);
+      return;
+    }
+    const updatedMatch = state.questions.find((q) => q.id === selectedQuestion.id);
+    if (!updatedMatch) {
+      setSelectedQuestion(state.questions[0]);
+    } else if (updatedMatch !== selectedQuestion) {
+      setSelectedQuestion(updatedMatch);
+    }
+  }, [state.questions, selectedQuestion]);
 
   const filteredQuestions = useMemo(() => {
     const q = search.trim().toLowerCase();

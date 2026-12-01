@@ -1,65 +1,26 @@
-import base64
-import hashlib
-import os
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
+
+from .secrets_store import (
+    get_storage_backend_name,
+    mask_api_key,
+    protect_secret,
+    unprotect_secret,
+)
 
 DB_PATH = Path(__file__).resolve().parent.parent / "qureo_agent.db"
-KEY_SECRET_FILE = Path(__file__).resolve().parent.parent / ".local_secret.key"
 
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _get_machine_cipher_key() -> bytes:
-    """Derive a local symmetric key for obfuscating stored OpenRouter keys at rest."""
-    env_secret = os.environ.get("QUREO_LOCAL_SECRET")
-    if env_secret:
-        return hashlib.sha256(env_secret.encode("utf-8")).digest()
-    if not KEY_SECRET_FILE.exists():
-        KEY_SECRET_FILE.write_bytes(os.urandom(32))
-        try:
-            os.chmod(KEY_SECRET_FILE, 0o600)
-        except OSError:
-            pass
-    return hashlib.sha256(KEY_SECRET_FILE.read_bytes()).digest()
-
-
-def protect_secret(plaintext: str) -> str:
-    if not plaintext:
-        return ""
-    key = _get_machine_cipher_key()
-    raw = plaintext.encode("utf-8")
-    xored = bytes(b ^ key[i % len(key)] for i, b in enumerate(raw))
-    return "enc:" + base64.urlsafe_b64encode(xored).decode("ascii")
-
-
-def unprotect_secret(stored: Optional[str]) -> str:
-    if not stored:
-        return ""
-    if not stored.startswith("enc:"):
-        return stored
-    key = _get_machine_cipher_key()
-    data = base64.urlsafe_b64decode(stored[4:].encode("ascii"))
-    raw = bytes(b ^ key[i % len(key)] for i, b in enumerate(data))
-    return raw.decode("utf-8")
-
-
-def mask_api_key(plaintext: str) -> str:
-    if not plaintext:
-        return ""
-    if len(plaintext) <= 10:
-        return "*" * len(plaintext)
-    return f"{plaintext[:6]}...{plaintext[-4:]}"
-
-
 @contextmanager
-def get_db():
-    conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+def get_db(db_path: Path = DB_PATH):
+    conn = sqlite3.connect(str(db_path), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
@@ -70,9 +31,9 @@ def get_db():
         conn.close()
 
 
-def init_db() -> None:
+def init_db(db_path: Path = DB_PATH) -> None:
     now = utc_now()
-    with get_db() as conn:
+    with get_db(db_path) as conn:
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS settings (
@@ -107,6 +68,11 @@ def init_db() -> None:
                 active_tab_title TEXT NOT NULL DEFAULT '',
                 active_tab_is_qureo INTEGER NOT NULL DEFAULT 0,
                 exam_detected INTEGER NOT NULL DEFAULT 0,
+                detected_language TEXT NOT NULL DEFAULT '',
+                awaiting_next_confirmation INTEGER NOT NULL DEFAULT 0,
+                pending_next_url TEXT NOT NULL DEFAULT '',
+                pending_next_label TEXT NOT NULL DEFAULT '',
+                last_question_id INTEGER,
                 last_error TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
             );
@@ -184,16 +150,51 @@ def init_db() -> None:
             (today, now),
         )
 
+        # Safe schema migration for existing qureo_agent.db files
+        existing_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(agent_state)").fetchall()
+        }
+        migrations = [
+            ("detected_language", "TEXT NOT NULL DEFAULT ''"),
+            ("awaiting_next_confirmation", "INTEGER NOT NULL DEFAULT 0"),
+            ("pending_next_url", "TEXT NOT NULL DEFAULT ''"),
+            ("pending_next_label", "TEXT NOT NULL DEFAULT ''"),
+            ("last_question_id", "INTEGER"),
+        ]
+        for col_name, col_def in migrations:
+            if col_name not in existing_cols:
+                conn.execute(f"ALTER TABLE agent_state ADD COLUMN {col_name} {col_def}")
+
         conn.execute(
             """
             INSERT OR IGNORE INTO agent_state (
                 id, status, current_step, current_chapter, current_lesson,
                 extension_connected, extension_paused, active_tab_url,
                 active_tab_title, active_tab_is_qureo, exam_detected,
+                detected_language, awaiting_next_confirmation,
+                pending_next_url, pending_next_label, last_question_id,
                 last_error, updated_at
-            ) VALUES (1, 'idle', 'في انتظار بدء الوكيل', 3, 1, 0, 0, '', '', 0, 0, '', ?)
+            ) VALUES (1, 'idle', 'في انتظار بدء الوكيل', 3, 1, 0, 0, '', '', 0, 0, '', 0, '', '', NULL, '', ?)
             """,
             (now,),
+        )
+
+        # Recover cleanly if previous session exited while status was 'running'
+        conn.execute(
+            """
+            UPDATE agent_state
+            SET status = 'paused',
+                extension_connected = 0,
+                current_step = 'تمت استعادة الحالة بعد إعادة التشغيل — جاهز للاستئناف',
+                updated_at = ?
+            WHERE id = 1 AND status IN ('running', 'waiting_for_extension')
+            """,
+            (now,),
+        )
+
+        # Clear stale extension connection flag on clean startup
+        conn.execute(
+            "UPDATE agent_state SET extension_connected = 0 WHERE id = 1"
         )
 
         conn.execute(
@@ -214,9 +215,15 @@ def init_db() -> None:
         )
 
 
-def log_activity(event_type: str, message: str, details: str = "", level: str = "info") -> Dict[str, Any]:
+def log_activity(
+    event_type: str,
+    message: str,
+    details: str = "",
+    level: str = "info",
+    db_path: Path = DB_PATH,
+) -> Dict[str, Any]:
     now = utc_now()
-    with get_db() as conn:
+    with get_db(db_path) as conn:
         cur = conn.execute(
             """
             INSERT INTO activity_logs (event_type, message, details, level, created_at)
@@ -234,8 +241,8 @@ def log_activity(event_type: str, message: str, details: str = "", level: str = 
         }
 
 
-def get_full_state() -> Dict[str, Any]:
-    with get_db() as conn:
+def get_full_state(db_path: Path = DB_PATH) -> Dict[str, Any]:
+    with get_db(db_path) as conn:
         s = dict(conn.execute("SELECT * FROM settings WHERE id = 1").fetchone())
         a = dict(conn.execute("SELECT * FROM agent_state WHERE id = 1").fetchone())
         today = utc_now()[:10]
@@ -247,7 +254,11 @@ def get_full_state() -> Dict[str, Any]:
             s["requests_today"] = 0
             s["tokens_today"] = 0
 
-        raw_key = unprotect_secret(s["openrouter_api_key"])
+        try:
+            raw_key = unprotect_secret(s["openrouter_api_key"])
+        except Exception:
+            raw_key = ""
+
         chapters = [
             {
                 "id": r["id"],
@@ -328,6 +339,7 @@ def get_full_state() -> Dict[str, Any]:
                 "aiConnected": bool(s["ai_connected"]),
                 "hasApiKey": bool(raw_key),
                 "apiKeyMasked": mask_api_key(raw_key),
+                "secretStorageMode": get_storage_backend_name(),
                 "selectedModel": s["selected_model"],
                 "freeModelsOnly": bool(s["free_models_only"]),
                 "dailyRequestLimit": s["daily_request_limit"],
@@ -345,6 +357,11 @@ def get_full_state() -> Dict[str, Any]:
                 "activeTabTitle": a["active_tab_title"],
                 "activeTabIsQureo": bool(a["active_tab_is_qureo"]),
                 "examDetected": bool(a["exam_detected"]),
+                "detectedLanguage": a["detected_language"] or "",
+                "awaitingNextConfirmation": bool(a["awaiting_next_confirmation"]),
+                "pendingNextUrl": a["pending_next_url"] or "",
+                "pendingNextLabel": a["pending_next_label"] or "",
+                "lastQuestionId": a["last_question_id"],
                 "lastError": a["last_error"],
                 "updatedAt": a["updated_at"],
             },

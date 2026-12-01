@@ -185,3 +185,18 @@ input[type="number"] {
   font-size: 11.5px;
   color: #93c5fd;
 }
+
+.hidden {
+  display: none;
+}
+
+.full-width {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.next-label {
+  font-size: 11.5px;
+  color: #e2e8f0;
+}
+

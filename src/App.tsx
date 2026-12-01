@@ -27,11 +27,13 @@ export default function App() {
     busyAction,
     refresh,
     controlAgent,
+    clearExamWarning,
     updatePosition,
     saveChapter,
     saveLesson,
     completeLesson,
     analyzePractice,
+    confirmNextLesson,
     testSandbox,
     saveAiSettings,
     testAiConnection,
@@ -53,8 +55,10 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#0B0F17] text-slate-200 flex items-center justify-center p-6">
         <div className="bg-[#111827] border border-red-500/30 rounded-xl p-6 max-w-md w-full space-y-4 text-center">
-          <p className="text-sm font-semibold text-red-300">تعذر الاتصال بالخادم المحلي</p>
-          <p className="text-xs text-slate-400">{error || 'تأكد من تشغيل الخادم المحلي ثم أعد المحاولة.'}</p>
+          <p className="text-sm font-semibold text-red-300">تعذر الاتصال بخادم FastAPI المحلي</p>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            {error || 'تأكد من تشغيل خادم Python FastAPI على المنفذ 127.0.0.1:8000 (عبر start.bat على Windows) ثم أعد المحاولة.'}
+          </p>
           <button
             type="button"
             onClick={refresh}
@@ -96,6 +100,7 @@ export default function App() {
               state={state}
               busyAction={busyAction}
               onControl={controlAgent}
+              onClearExamWarning={clearExamWarning}
               onNavigate={setActiveSection}
             />
           )}
@@ -105,6 +110,7 @@ export default function App() {
               state={state}
               busyAction={busyAction}
               onControl={controlAgent}
+              onClearExamWarning={clearExamWarning}
             />
           )}
 
@@ -125,6 +131,7 @@ export default function App() {
               state={state}
               busyAction={busyAction}
               onAnalyzePractice={analyzePractice}
+              onConfirmNextLesson={confirmNextLesson}
               onTestSandbox={testSandbox}
               onNavigate={setActiveSection}
             />

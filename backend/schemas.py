@@ -55,7 +55,20 @@ class PracticeAnalyzeRequest(BaseModel):
     questionText: str = Field(min_length=4, max_length=12000)
     sourceUrl: str = Field(default="", max_length=500)
     codeToTest: Optional[str] = Field(default=None, max_length=12000)
+    editorCode: Optional[str] = Field(default=None, max_length=12000)
     language: Literal["python", "javascript"] = "python"
+    nextLessonUrl: Optional[str] = Field(default=None, max_length=500)
+    nextLessonLabel: Optional[str] = Field(default=None, max_length=200)
+
+
+class ConfirmNextRequest(BaseModel):
+    userConfirmed: bool = False
+    chapterNumber: Optional[int] = Field(default=None, ge=1, le=100)
+    lessonNumber: Optional[int] = Field(default=None, ge=1, le=100)
+    questionId: Optional[int] = Field(default=None, ge=1)
+    summary: str = Field(default="", max_length=400)
+    nextLessonUrl: Optional[str] = Field(default=None, max_length=500)
+    advanceToNextChapter: bool = False
 
 
 class SandboxTestRequest(BaseModel):
@@ -90,10 +103,15 @@ class ExtensionMessage(BaseModel):
     lessonNumber: Optional[int] = Field(default=None, ge=1, le=100)
     questionText: Optional[str] = Field(default=None, max_length=12000)
     lessonText: Optional[str] = Field(default=None, max_length=12000)
+    editorCode: Optional[str] = Field(default=None, max_length=12000)
+    detectedLanguage: Optional[Literal["python", "javascript"]] = None
+    nextLessonUrl: Optional[str] = Field(default=None, max_length=500)
+    nextLessonLabel: Optional[str] = Field(default=None, max_length=200)
     isExamWarning: bool = False
     userConfirmed: bool = False
+    requestId: Optional[str] = Field(default=None, max_length=64)
 
-    @field_validator("tabUrl")
+    @field_validator("tabUrl", "nextLessonUrl")
     @classmethod
     def check_url_scheme(cls, value: Optional[str]) -> str:
         if not value:

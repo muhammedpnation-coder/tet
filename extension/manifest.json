@@ -5,7 +5,8 @@
   "description": "إضافة محلية لقراءة نصوص الدروس والتمارين المصرح بها من منصة QUREO وإرسالها إلى لوحة التحكم المحلية فقط.",
   "permissions": [
     "activeTab",
-    "storage"
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "https://*.qureo.jp/*",

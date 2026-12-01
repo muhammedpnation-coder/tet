@@ -1,9 +1,9 @@
-import json
-import re
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import httpx
+
+from .openrouter_parser import parse_openrouter_content
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
@@ -53,6 +53,7 @@ class AIProvider(ABC):
         chapter_number: int,
         lesson_number: int,
         language: str,
+        editor_code: str = "",
     ) -> Dict[str, Any]:
         pass
 
@@ -126,17 +127,23 @@ class OpenRouterProvider(AIProvider):
         chapter_number: int,
         lesson_number: int,
         language: str,
+        editor_code: str = "",
     ) -> Dict[str, Any]:
         system_prompt = (
             "أنت مساعد تعليمي متخصص في شرح تدريبات البرمجة لطلاب منصة QUREO باللغة العربية الواضحة. "
             "لا تقم أبداً بأتمتة اختبارات رسمية أو تخطي قيود الدخول. "
             "قم بتحليل التمرين المرسل واستخراج المتطلبات، واقتراح حل برمجي نظيف، وشرحه خطوة بخطوة. "
-            "أرجع النتيجة بصيغة JSON فقط تحتوي على المفاتيح التالية: "
+            "أرجع النتيجة بصيغة JSON فقط بدون نص إضافي خارج JSON، وتحتوي على المفاتيح التالية: "
             '{"requirements": "...", "solution_code": "...", "explanation": "..."}'
+        )
+        editor_section = (
+            f"\n\nالكود الحالي الظاهر في المحرر:\n```{language}\n{editor_code.strip()}\n```"
+            if editor_code and editor_code.strip()
+            else ""
         )
         user_prompt = (
             f"الفصل: {chapter_number} | الدرس: {lesson_number} | اللغة المفضلة: {language}\n\n"
-            f"نص التمرين:\n{question_text}"
+            f"نص التمرين:\n{question_text}{editor_section}"
         )
 
         async with httpx.AsyncClient(timeout=35.0) as client:
@@ -164,24 +171,10 @@ class OpenRouterProvider(AIProvider):
         content = body["choices"][0]["message"]["content"]
         tokens = int((body.get("usage") or {}).get("total_tokens", 0))
 
-        parsed: Optional[Dict[str, Any]] = None
-        json_match = re.search(r"\{[\s\S]*\}", content)
-        if json_match:
-            try:
-                parsed = json.loads(json_match.group(0))
-            except Exception:
-                parsed = None
-
-        if not parsed:
-            parsed = {
-                "requirements": "تم استلام تحليل النموذج.",
-                "solution_code": "",
-                "explanation": content,
-            }
-
+        parsed = parse_openrouter_content(content)
         return {
-            "requirements": str(parsed.get("requirements", "")),
-            "solution_code": str(parsed.get("solution_code", "")),
-            "explanation": str(parsed.get("explanation", "")),
+            "requirements": parsed["requirements"],
+            "solution_code": parsed["solution_code"],
+            "explanation": parsed["explanation"],
             "tokens": tokens,
         }

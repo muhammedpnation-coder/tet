@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 
 from .agent_engine import AgentEngine, detect_exam_or_restricted
 from .database import (
@@ -12,16 +13,15 @@ from .database import (
     get_full_state,
     init_db,
     log_activity,
-    protect_secret,
-    unprotect_secret,
     utc_now,
 )
 from .openrouter_client import OpenRouterProvider, is_model_free
-from .sandbox import run_restricted_code
+from .sandbox import inspect_code_syntax
 from .schemas import (
     AISettingsRequest,
     AgentControlRequest,
     ChapterCreateRequest,
+    ConfirmNextRequest,
     ExtensionMessage,
     LessonCompleteRequest,
     LessonCreateRequest,
@@ -30,6 +30,7 @@ from .schemas import (
     SandboxTestRequest,
     is_allowed_qureo_url,
 )
+from .secrets_store import protect_secret, unprotect_secret
 
 init_db()
 
@@ -98,10 +99,40 @@ async def get_state():
     return get_full_state()
 
 
+def _build_extension_sync_payload() -> dict:
+    full = get_full_state()
+    a = full["agent"]
+    return {
+        "type": "state_sync",
+        "agentStatus": a["status"],
+        "currentStep": a["currentStep"],
+        "currentChapter": a["currentChapter"],
+        "currentLesson": a["currentLesson"],
+        "extensionPaused": a["extensionPaused"],
+        "awaitingNextConfirmation": a["awaitingNextConfirmation"],
+        "pendingNextUrl": a["pendingNextUrl"],
+        "pendingNextLabel": a["pendingNextLabel"],
+    }
+
+
 @app.post("/api/agent/control")
 async def control_agent(req: AgentControlRequest):
     result = await agent_engine.control(req.action)
-    await ws_manager.send_to_extensions({"type": "agent_control", "action": req.action})
+    if not result.get("ok"):
+        await ws_manager.broadcast_state()
+        raise HTTPException(status_code=400, detail=result.get("message", "تعذر تنفيذ الإجراء."))
+    sync_payload = _build_extension_sync_payload()
+    sync_payload["type"] = "agent_control"
+    sync_payload["action"] = req.action
+    await ws_manager.send_to_extensions(sync_payload)
+    await ws_manager.broadcast_state()
+    return {"result": result, "state": get_full_state()}
+
+
+@app.post("/api/agent/clear-exam-warning")
+async def clear_exam_warning():
+    result = await agent_engine.clear_exam_warning()
+    await ws_manager.send_to_extensions(_build_extension_sync_payload())
     await ws_manager.broadcast_state()
     return {"result": result, "state": get_full_state()}
 
@@ -156,6 +187,7 @@ async def update_position(req: PositionUpdateRequest):
         "position_updated",
         f"تم تحديث الموضع إلى الفصل {req.currentChapter} · الدرس {req.currentLesson}",
     )
+    await ws_manager.send_to_extensions(_build_extension_sync_payload())
     await ws_manager.broadcast_state()
     return get_full_state()
 
@@ -212,7 +244,7 @@ async def complete_lesson(req: LessonCompleteRequest):
             """
             INSERT INTO lessons (chapter_number, lesson_number, title, source_url, status, last_position, updated_at)
             VALUES (?, ?, NULL, '', 'completed', 0, ?)
-            ON CONFLICT(chapter_number, lesson_number) DO UPDATE SET status = 'completed', updated_at = excluded.updated_at
+            ON CONFLICT(chapter_number, lesson_number) DO UPDATE SET status = 'completed', last_position = 0, updated_at = excluded.updated_at
             """,
             (req.chapterNumber, req.lessonNumber, now),
         )
@@ -230,6 +262,14 @@ async def complete_lesson(req: LessonCompleteRequest):
             ),
         )
         next_lesson = req.lessonNumber + 1
+        conn.execute(
+            """
+            INSERT INTO lessons (chapter_number, lesson_number, title, source_url, status, last_position, updated_at)
+            VALUES (?, ?, NULL, '', 'in_progress', 1, ?)
+            ON CONFLICT(chapter_number, lesson_number) DO UPDATE SET last_position = 1, updated_at = excluded.updated_at
+            """,
+            (req.chapterNumber, next_lesson, now),
+        )
         conn.execute(
             "UPDATE settings SET current_chapter = ?, current_lesson = ?, updated_at = ? WHERE id = 1",
             (req.chapterNumber, next_lesson, now),
@@ -255,8 +295,33 @@ async def analyze_practice(req: PracticeAnalyzeRequest):
             lesson_number=req.lessonNumber,
             source_url=req.sourceUrl,
             code_to_test=req.codeToTest,
+            editor_code=req.editorCode,
             language=req.language,
+            next_lesson_url=req.nextLessonUrl,
+            next_lesson_label=req.nextLessonLabel,
+            from_extension=False,
         )
+        await ws_manager.send_to_extensions(_build_extension_sync_payload())
+        await ws_manager.broadcast_state()
+        return {"ok": True, "result": res, "state": get_full_state()}
+    except ValueError as exc:
+        await ws_manager.broadcast_state()
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/practice/confirm-next")
+async def confirm_next_lesson(req: ConfirmNextRequest):
+    try:
+        res = await agent_engine.confirm_next_lesson(
+            user_confirmed=req.userConfirmed,
+            chapter_number=req.chapterNumber,
+            lesson_number=req.lessonNumber,
+            question_id=req.questionId,
+            summary=req.summary,
+            next_lesson_url=req.nextLessonUrl,
+            advance_to_next_chapter=req.advanceToNextChapter,
+        )
+        await ws_manager.send_to_extensions(_build_extension_sync_payload())
         await ws_manager.broadcast_state()
         return {"ok": True, "result": res, "state": get_full_state()}
     except ValueError as exc:
@@ -266,12 +331,13 @@ async def analyze_practice(req: PracticeAnalyzeRequest):
 
 @app.post("/api/sandbox/test")
 async def test_sandbox(req: SandboxTestRequest):
-    res = run_restricted_code(req.code, language=req.language, stdin_data=req.stdin)
+    res = inspect_code_syntax(req.code, language=req.language)
     log_activity(
-        "sandbox_test",
-        f"اختبار كود ({req.language}): " + ("نجاح" if res["passed"] else "فشل"),
-        (res["stdout"] or res["stderr"])[:180],
-        "success" if res["passed"] else "warning",
+        "syntax_checked",
+        f"فحص صياغة ({req.language}): "
+        + ("سليم — التنفيذ التلقائي معطّل" if res["syntaxValid"] else "خطأ في الصياغة"),
+        "",
+        "info" if res["syntaxValid"] else "warning",
     )
     await ws_manager.broadcast_state()
     return res
@@ -298,7 +364,7 @@ async def update_ai_settings(req: AISettingsRequest):
             ai_connected = 0
         elif req.apiKey is not None and req.apiKey.strip():
             stored_key = protect_secret(req.apiKey.strip())
-            ai_connected = 0  # Require explicit connection test
+            ai_connected = 0
 
         limit = req.dailyRequestLimit or current["daily_request_limit"]
         conn.execute(
@@ -324,7 +390,10 @@ async def test_ai_connection():
     now = utc_now()
     with get_db() as conn:
         s = dict(conn.execute("SELECT * FROM settings WHERE id = 1").fetchone())
-    raw_key = unprotect_secret(s["openrouter_api_key"])
+    try:
+        raw_key = unprotect_secret(s["openrouter_api_key"])
+    except Exception:
+        raw_key = ""
     res = await openrouter.test_connection(raw_key)
     with get_db() as conn:
         conn.execute(
@@ -351,6 +420,13 @@ async def _handle_extension_message(msg: ExtensionMessage) -> dict:
     now = utc_now()
     tab_url = msg.tabUrl or ""
     is_qureo = is_allowed_qureo_url(tab_url)
+    safe_next_url = (
+        msg.nextLessonUrl
+        if msg.nextLessonUrl
+        and is_allowed_qureo_url(msg.nextLessonUrl)
+        and not detect_exam_or_restricted(msg.nextLessonLabel or "", msg.nextLessonUrl)
+        else ""
+    )
 
     if msg.type in ("hello", "heartbeat", "tab_update"):
         with get_db() as conn:
@@ -362,6 +438,9 @@ async def _handle_extension_message(msg: ExtensionMessage) -> dict:
                     active_tab_title = ?,
                     active_tab_is_qureo = ?,
                     exam_detected = ?,
+                    detected_language = CASE WHEN ? != '' THEN ? ELSE detected_language END,
+                    pending_next_url = CASE WHEN ? != '' THEN ? ELSE pending_next_url END,
+                    pending_next_label = CASE WHEN ? != '' THEN ? ELSE pending_next_label END,
                     updated_at = ?
                 WHERE id = 1
                 """,
@@ -370,10 +449,16 @@ async def _handle_extension_message(msg: ExtensionMessage) -> dict:
                     msg.tabTitle or "",
                     1 if is_qureo else 0,
                     1 if msg.isExamWarning else 0,
+                    msg.detectedLanguage or "",
+                    msg.detectedLanguage or "",
+                    safe_next_url,
+                    safe_next_url,
+                    (msg.nextLessonLabel or "").strip(),
+                    (msg.nextLessonLabel or "").strip(),
                     now,
                 ),
             )
-            if msg.lessonTitle and msg.chapterNumber and msg.lessonNumber:
+            if msg.lessonTitle and msg.chapterNumber and msg.lessonNumber and is_qureo:
                 conn.execute(
                     """
                     INSERT INTO lessons (chapter_number, lesson_number, title, source_url, status, last_position, updated_at)
@@ -390,7 +475,8 @@ async def _handle_extension_message(msg: ExtensionMessage) -> dict:
         if msg.isExamWarning:
             log_activity("safety_warning", "رصد صفحة اختبار محتملة في المتصفح — الوضع مقيد", tab_url, "warning")
         await ws_manager.broadcast_state()
-        return {"ok": True, "isQureo": is_qureo}
+        sync = _build_extension_sync_payload()
+        return {"ok": True, "isQureo": is_qureo, **sync}
 
     if msg.type == "pause":
         with get_db() as conn:
@@ -400,17 +486,17 @@ async def _handle_extension_message(msg: ExtensionMessage) -> dict:
             )
         log_activity("extension_pause", "تم إيقاف الجسر مؤقتاً من إضافة المتصفح", "", "warning")
         await ws_manager.broadcast_state()
-        return {"ok": True}
+        return {"ok": True, **_build_extension_sync_payload()}
 
     if msg.type == "resume":
         with get_db() as conn:
             conn.execute(
-                "UPDATE agent_state SET extension_paused = 0, updated_at = ? WHERE id = 1",
+                "UPDATE agent_state SET extension_paused = 0, status = 'running', current_step = 'تم استئناف الجسر من إضافة Chrome', updated_at = ? WHERE id = 1",
                 (now,),
             )
         log_activity("extension_resume", "تم استئناف الجسر من إضافة المتصفح")
         await ws_manager.broadcast_state()
-        return {"ok": True}
+        return {"ok": True, **_build_extension_sync_payload()}
 
     if msg.type == "disconnect":
         with get_db() as conn:
@@ -432,14 +518,23 @@ async def _handle_extension_message(msg: ExtensionMessage) -> dict:
         text = (msg.questionText or msg.lessonText or "").strip()
         if not text:
             raise HTTPException(status_code=400, detail="المحتوى المستخرج فارغ.")
-        result = await agent_engine.process_practice(
-            question_text=text,
-            chapter_number=msg.chapterNumber,
-            lesson_number=msg.lessonNumber,
-            source_url=tab_url,
-        )
+        try:
+            result = await agent_engine.process_practice(
+                question_text=text,
+                chapter_number=msg.chapterNumber,
+                lesson_number=msg.lessonNumber,
+                source_url=tab_url,
+                editor_code=msg.editorCode,
+                language=msg.detectedLanguage or "python",
+                next_lesson_url=safe_next_url or None,
+                next_lesson_label=msg.nextLessonLabel,
+                from_extension=True,
+            )
+        except ValueError as exc:
+            await ws_manager.broadcast_state()
+            raise HTTPException(status_code=400, detail=str(exc))
         await ws_manager.broadcast_state()
-        return {"ok": True, "result": result}
+        return {"ok": True, "result": result, **_build_extension_sync_payload()}
 
     return {"ok": True}
 
@@ -456,7 +551,11 @@ async def ws_dashboard(websocket: WebSocket):
     await websocket.send_json({"type": "state", "data": get_full_state()})
     try:
         while True:
-            await websocket.receive_text()
+            text = await websocket.receive_text()
+            if text == "ping":
+                await websocket.send_json({"type": "pong"})
+            elif text == "sync":
+                await websocket.send_json({"type": "state", "data": get_full_state()})
     except WebSocketDisconnect:
         if websocket in ws_manager.dashboards:
             ws_manager.dashboards.remove(websocket)
@@ -469,21 +568,26 @@ async def ws_extension(websocket: WebSocket):
     try:
         while True:
             raw = await websocket.receive_json()
-            msg = ExtensionMessage.model_validate(raw)
-            reply = await _handle_extension_message(msg)
-            await websocket.send_json(reply)
+            req_id = raw.get("requestId") if isinstance(raw, dict) else None
+            try:
+                msg = ExtensionMessage.model_validate(raw)
+                reply = await _handle_extension_message(msg)
+                if req_id is not None:
+                    reply["requestId"] = req_id
+                await websocket.send_json(reply)
+            except HTTPException as exc:
+                await websocket.send_json({"ok": False, "requestId": req_id, "error": exc.detail})
+            except ValidationError as exc:
+                await websocket.send_json({"ok": False, "requestId": req_id, "error": str(exc)})
     except WebSocketDisconnect:
         if websocket in ws_manager.extensions:
             ws_manager.extensions.remove(websocket)
         with get_db() as conn:
             conn.execute(
-                "UPDATE agent_state SET extension_connected = 0, updated_at = ? WHERE id = 1",
+                "UPDATE agent_state SET extension_connected = 0, active_tab_is_qureo = 0, updated_at = ? WHERE id = 1",
                 (utc_now(),),
             )
         await ws_manager.broadcast_state()
-    except Exception as exc:
-        await websocket.send_json({"ok": False, "error": str(exc)})
-        await websocket.close()
 
 
 # Serve built frontend dist/ when running locally on Windows

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { DashboardState } from '../../types';
 
 interface ChapterLessonProps {
@@ -46,6 +46,20 @@ export function ChapterLessonViews({
   const [newLsNum, setNewLsNum] = useState(String(settings.currentLesson));
   const [newLsTitle, setNewLsTitle] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setStartCh(String(settings.startingChapter));
+    setStopCh(settings.stoppingChapter ? String(settings.stoppingChapter) : '');
+    setStartLs(String(settings.startingLesson));
+    setCurrCh(String(settings.currentChapter));
+    setCurrLs(String(settings.currentLesson));
+  }, [
+    settings.startingChapter,
+    settings.stoppingChapter,
+    settings.startingLesson,
+    settings.currentChapter,
+    settings.currentLesson,
+  ]);
 
   const lastSavedLesson = lessons.find((l) => l.lastPosition);
 

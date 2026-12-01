@@ -6,6 +6,7 @@ interface MainDashboardViewProps {
   state: DashboardState;
   busyAction: string | null;
   onControl: (action: 'start' | 'pause' | 'resume' | 'stop') => Promise<unknown>;
+  onClearExamWarning: () => Promise<unknown>;
   onNavigate: (section: NavSection) => void;
 }
 
@@ -13,13 +14,19 @@ export function MainDashboardView({
   state,
   busyAction,
   onControl,
+  onClearExamWarning,
   onNavigate,
 }: MainDashboardViewProps) {
   const { settings, agent, completedActivities, questions, activityLogs } = state;
 
   return (
     <div className="space-y-6">
-      <AgentControlBar agent={agent} busyAction={busyAction} onControl={onControl} />
+      <AgentControlBar
+        agent={agent}
+        busyAction={busyAction}
+        onControl={onControl}
+        onClearExamWarning={onClearExamWarning}
+      />
 
       {/* 4-Column Metric Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
@@ -159,8 +166,8 @@ export function MainDashboardView({
                 </dd>
               </div>
               <div className="flex items-start justify-between gap-4">
-                <dt className="text-slate-400">اختبار الكود المحلي</dt>
-                <dd className="text-slate-200 font-medium text-left">بيئة مقيدة بمهلة 3 ثوانٍ</dd>
+                <dt className="text-slate-400">تنفيذ الأكواد غير الموثوقة</dt>
+                <dd className="text-amber-300 font-medium text-left">معطّل (فحص الصياغة فقط دون تنفيذ)</dd>
               </div>
             </dl>
           </div>

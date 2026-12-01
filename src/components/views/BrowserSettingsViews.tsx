@@ -36,6 +36,12 @@ export function BrowserSettingsViews({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setSelectedModel(settings.selectedModel);
+    setFreeModelsOnly(settings.freeModelsOnly);
+    setDailyLimit(String(settings.dailyRequestLimit));
+  }, [settings.selectedModel, settings.freeModelsOnly, settings.dailyRequestLimit]);
+
+  useEffect(() => {
     if (mode === 'settings') {
       onFetchModels(freeModelsOnly)
         .then(setModels)
@@ -120,6 +126,13 @@ export function BrowserSettingsViews({
               <dd className="text-slate-100">{agent.extensionPaused ? 'متوقفة مؤقتاً' : 'نشطة'}</dd>
             </div>
             <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4 space-y-1">
+              <dt className="text-xs text-slate-400">اللغة والدرس التالي المرصود</dt>
+              <dd className="text-slate-100 text-xs">
+                {agent.detectedLanguage ? `اللغة: ${agent.detectedLanguage}` : 'غير محددة بعد'}
+                {agent.pendingNextUrl ? ` · متاح: ${agent.pendingNextLabel || 'الدرس التالي'}` : ''}
+              </dd>
+            </div>
+            <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4 space-y-1">
               <dt className="text-xs text-slate-400">حماية الاختبارات الرسمية</dt>
               <dd className={agent.examDetected ? 'text-red-400 font-semibold' : 'text-emerald-400'}>
                 {agent.examDetected ? 'تم رصد صفحة اختبار — محظور' : 'آمن — وضع التدريب المصرح به'}
@@ -154,7 +167,7 @@ export function BrowserSettingsViews({
             </li>
           </ol>
           <p className="text-xs text-slate-400 pt-2">
-            الإضافة تستخدم أقل صلاحيات ممكنة (activeTab و storage) ومقيدة بنطاقات QUREO و localhost فقط، ولا تقرأ كلمات
+            الإضافة تستخدم أقل صلاحيات ممكنة (activeTab و storage و alarms للاتصال المستقر) ومقيدة بنطاقات QUREO و localhost فقط، ولا تقرأ كلمات
             المرور أو رموز الجلسة مطلقاً.
           </p>
         </section>
@@ -308,9 +321,14 @@ export function BrowserSettingsViews({
             </span>
           </div>
           <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4">
-            <span className="text-xs text-slate-400 block">سياسة النماذج</span>
-            <span className="text-sm font-semibold text-emerald-400">
+            <span className="text-xs text-slate-400 block">تخزين المفتاح والسياسة</span>
+            <span className="text-sm font-semibold text-emerald-400 block">
               {settings.freeModelsOnly ? 'مجاني فقط (:free)' : 'مخصص'}
+            </span>
+            <span className="text-xs text-slate-400 mt-0.5 block">
+              {settings.secretStorageMode === 'windows_dpapi'
+                ? 'محمي عبر Windows DPAPI'
+                : 'تخزين محلي موثّق'}
             </span>
           </div>
         </div>
