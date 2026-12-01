@@ -54,9 +54,13 @@ export function MainDashboardView({
           <div className={`text-xs font-medium ${settings.aiConnected ? 'text-emerald-400' : 'text-slate-400'}`}>
             {settings.aiConnected
               ? 'متصل وجاهز للتحليل'
-              : settings.hasApiKey
-                ? 'تم حفظ المفتاح — يرجى اختبار الاتصال'
-                : 'غير متصل مبدئياً (اختياري)'}
+              : settings.aiProvider === 'Google Gemini'
+                ? settings.hasGeminiEnvKey
+                  ? 'تم رصد GEMINI_API_KEY — يرجى اختبار الاتصال'
+                  : 'أضف GEMINI_API_KEY في ملف .env أو Secrets'
+                : settings.hasApiKey
+                  ? 'تم حفظ المفتاح — يرجى اختبار الاتصال'
+                  : 'غير متصل مبدئياً (اختياري)'}
           </div>
         </div>
 
@@ -66,7 +70,7 @@ export function MainDashboardView({
             {questions.length} سؤال · {completedActivities.length} مكتمل
           </div>
           <div className="text-xs text-slate-400 tabular-nums">
-            استهلاك اليوم: {settings.requestsToday} / {settings.dailyRequestLimit} طلب
+            استهلاك اليوم: {settings.requestsToday} طلب (بدون حد يومي)
           </div>
         </div>
       </div>

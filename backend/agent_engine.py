@@ -2,10 +2,11 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Optional
 
 from .database import DB_PATH, get_db, log_activity, utc_now
+from .gemini_client import DEFAULT_GEMINI_MODEL, GeminiProvider, is_valid_gemini_model
 from .openrouter_client import OpenRouterProvider, is_model_free
 from .sandbox import inspect_code_syntax
 from .schemas import is_allowed_qureo_url
-from .secrets_store import unprotect_secret
+from .secrets_store import get_gemini_api_key, unprotect_secret
 
 EXAM_KEYWORDS = (
     "official exam",
@@ -39,6 +40,7 @@ class AgentEngine:
     def __init__(self, db_path: Path = DB_PATH) -> None:
         self.db_path = db_path
         self.provider = OpenRouterProvider()
+        self.gemini_provider = GeminiProvider()
         self.broadcaster: Optional[Callable[[Dict[str, Any]], Awaitable[None]]] = None
 
     def set_broadcaster(self, fn: Callable[[Dict[str, Any]], Awaitable[None]]) -> None:
@@ -242,8 +244,45 @@ class AgentEngine:
 
         selected_model = settings["selected_model"]
         free_only = bool(settings["free_models_only"])
+        active_provider = settings.get("ai_provider") or "OpenRouter"
 
-        if raw_key:
+        if active_provider == "Google Gemini":
+            gemini_key = get_gemini_api_key()
+            gemini_model = selected_model if is_valid_gemini_model(selected_model) else DEFAULT_GEMINI_MODEL
+            if not gemini_key:
+                ai_status = "gemini_not_configured"
+                explanation = (
+                    "مزود Google Gemini محدد حالياً ولكن لم يتم العثور على GEMINI_API_KEY في متغيرات البيئة أو ملف .env. "
+                    "أضف المفتاح في البيئة المحلية أو لوحة الأسرار ثم اختبر الاتصال."
+                )
+            else:
+                await self.emit("ai_analysis", f"جاري تحليل التمرين عبر Google Gemini ({gemini_model})")
+                try:
+                    ai_res = await self.gemini_provider.analyze_practice(
+                        api_key=gemini_key,
+                        model=gemini_model,
+                        question_text=question_text,
+                        chapter_number=chap,
+                        lesson_number=less,
+                        language=language,
+                        editor_code=visible_editor,
+                    )
+                    requirements = ai_res["requirements"] or requirements
+                    if ai_res["solution_code"]:
+                        suggested_solution = ai_res["solution_code"]
+                    explanation = ai_res["explanation"]
+                    ai_status = "completed"
+                    with get_db(self.db_path) as conn:
+                        conn.execute(
+                            "UPDATE settings SET requests_today = requests_today + 1, tokens_today = tokens_today + ?, ai_connected = 1, updated_at = ? WHERE id = 1",
+                            (ai_res.get("tokens", 0), now),
+                        )
+                    await self.emit("solution_generated", "تم توليد الحل والشرح عبر Google Gemini")
+                except Exception as exc:
+                    ai_status = "gemini_error"
+                    explanation = f"تعذر الاتصال بـ Google Gemini API: {exc}"
+                    await self.emit("ai_error", explanation, "", "error")
+        elif raw_key:
             if free_only and not is_model_free(selected_model):
                 ai_status = "paid_model_blocked"
                 explanation = (
@@ -251,10 +290,6 @@ class AgentEngine:
                     f"والنموذج المحدد ({selected_model}) ليس نموذجاً مجانياً (:free)."
                 )
                 await self.emit("ai_blocked", explanation, selected_model, "warning")
-            elif settings["requests_today"] >= settings["daily_request_limit"]:
-                ai_status = "rate_limit_reached"
-                explanation = "تم الوصول إلى الحد اليومي المسموح به لطلبات OpenRouter."
-                await self.emit("ai_limit", explanation, "", "warning")
             else:
                 await self.emit("ai_analysis", f"جاري تحليل التمرين عبر OpenRouter ({selected_model})")
                 try:
@@ -285,7 +320,7 @@ class AgentEngine:
         else:
             explanation = (
                 "مزود الذكاء الاصطناعي (OpenRouter) غير متصل حالياً. "
-                "تم استخراج متطلبات التمرين محلياً، ويمكنك ربط مفتاح OpenRouter في صفحة إعدادات الذكاء الاصطناعي لتوليد الحلول والشروحات."
+                "تم استخراج متطلبات التمرين محلياً، ويمكنك ربط OpenRouter أو التبديل إلى Google Gemini في صفحة إعدادات الذكاء الاصطناعي."
             )
 
         test_passed: Optional[int] = None

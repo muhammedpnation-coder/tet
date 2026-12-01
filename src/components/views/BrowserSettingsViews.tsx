@@ -7,6 +7,7 @@ interface BrowserSettingsProps {
   state: DashboardState;
   busyAction: string | null;
   onSaveAiSettings: (payload: {
+    aiProvider?: 'OpenRouter' | 'Google Gemini';
     apiKey?: string;
     clearApiKey?: boolean;
     selectedModel?: string;
@@ -14,7 +15,7 @@ interface BrowserSettingsProps {
     dailyRequestLimit?: number;
   }) => Promise<unknown>;
   onTestAiConnection: () => Promise<{ test: { connected: boolean; message: string; label?: string } }>;
-  onFetchModels: (freeOnly: boolean) => Promise<AIModelOption[]>;
+  onFetchModels: (freeOnly: boolean, provider?: 'OpenRouter' | 'Google Gemini') => Promise<AIModelOption[]>;
 }
 
 export function BrowserSettingsViews({
@@ -27,27 +28,37 @@ export function BrowserSettingsViews({
 }: BrowserSettingsProps) {
   const { agent, settings } = state;
 
+  const initialProvider = settings.aiProvider === 'Google Gemini' ? 'Google Gemini' : 'OpenRouter';
+  const [aiProvider, setAiProvider] = useState<'OpenRouter' | 'Google Gemini'>(initialProvider);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [selectedModel, setSelectedModel] = useState(settings.selectedModel);
   const [freeModelsOnly, setFreeModelsOnly] = useState(settings.freeModelsOnly);
-  const [dailyLimit, setDailyLimit] = useState(String(settings.dailyRequestLimit));
   const [models, setModels] = useState<AIModelOption[]>([]);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    setAiProvider(settings.aiProvider === 'Google Gemini' ? 'Google Gemini' : 'OpenRouter');
     setSelectedModel(settings.selectedModel);
     setFreeModelsOnly(settings.freeModelsOnly);
-    setDailyLimit(String(settings.dailyRequestLimit));
-  }, [settings.selectedModel, settings.freeModelsOnly, settings.dailyRequestLimit]);
+  }, [settings.aiProvider, settings.selectedModel, settings.freeModelsOnly]);
 
   useEffect(() => {
     if (mode === 'settings') {
-      onFetchModels(freeModelsOnly)
-        .then(setModels)
+      onFetchModels(freeModelsOnly, aiProvider)
+        .then((list) => {
+          setModels(list);
+          if (list.length > 0 && !list.some((m) => m.id === selectedModel)) {
+            if (aiProvider === 'Google Gemini' && !selectedModel.startsWith('gemini-')) {
+              setSelectedModel(list[0].id);
+            } else if (aiProvider === 'OpenRouter' && selectedModel.startsWith('gemini-')) {
+              setSelectedModel(list[0].id);
+            }
+          }
+        })
         .catch(() => {});
     }
-  }, [mode, freeModelsOnly, onFetchModels]);
+  }, [mode, freeModelsOnly, aiProvider, onFetchModels]);
 
   async function handleSaveAi(e: FormEvent) {
     e.preventDefault();
@@ -55,13 +66,14 @@ export function BrowserSettingsViews({
     setErrorMsg(null);
     try {
       await onSaveAiSettings({
-        apiKey: apiKeyInput.trim() || undefined,
+        aiProvider,
+        apiKey: aiProvider === 'OpenRouter' ? apiKeyInput.trim() || undefined : undefined,
         selectedModel,
         freeModelsOnly,
-        dailyRequestLimit: Number(dailyLimit) || 50,
+        dailyRequestLimit: 0,
       });
       setApiKeyInput('');
-      setFeedback('تم حفظ إعدادات OpenRouter بأمان على الخادم المحلي فقط.');
+      setFeedback(`تم حفظ إعدادات ${aiProvider} بنجاح على الخادم المحلي.`);
     } catch (err: any) {
       setErrorMsg(err?.message || 'تعذر حفظ الإعدادات.');
     }
@@ -183,9 +195,9 @@ export function BrowserSettingsViews({
           <div className="flex items-center gap-2.5">
             <KeyRound className="w-5 h-5 text-blue-400" />
             <div>
-              <h2 className="text-base font-semibold text-slate-100">إعدادات مزود الذكاء الاصطناعي (OpenRouter)</h2>
+              <h2 className="text-base font-semibold text-slate-100">إعدادات مزود الذكاء الاصطناعي ({aiProvider})</h2>
               <p className="text-xs text-slate-400">
-                يُحفظ مفتاح API على الخادم الخلفي فقط ولا يظهر في كود المتصفح مطلقاً.
+                اختر OpenRouter أو Google Gemini لتحليل التدريبات وشرح الأكواد عبر الخادم المحلي فقط.
               </p>
             </div>
           </div>
@@ -206,23 +218,52 @@ export function BrowserSettingsViews({
         </div>
 
         <form onSubmit={handleSaveAi} className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <label className="space-y-1.5 text-xs">
-              <span className="text-slate-300 block">
-                مفتاح OpenRouter API{' '}
-                {settings.hasApiKey && (
-                  <span className="font-mono text-emerald-400">({settings.apiKeyMasked})</span>
-                )}
-              </span>
-              <input
-                dir="ltr"
-                type="password"
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder={settings.hasApiKey ? 'اتركه فارغاً للإبقاء على المفتاح المحفوظ' : 'sk-or-v1-...'}
-                className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-slate-100"
-              />
+              <span className="text-slate-300 block">مزود الذكاء الاصطناعي</span>
+              <select
+                value={aiProvider}
+                onChange={(e) => setAiProvider(e.target.value as 'OpenRouter' | 'Google Gemini')}
+                className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-slate-100"
+              >
+                <option value="OpenRouter">OpenRouter</option>
+                <option value="Google Gemini">Google Gemini</option>
+              </select>
             </label>
+
+            {aiProvider === 'OpenRouter' ? (
+              <label className="space-y-1.5 text-xs">
+                <span className="text-slate-300 block">
+                  مفتاح OpenRouter API{' '}
+                  {settings.hasApiKey && (
+                    <span className="font-mono text-emerald-400">({settings.apiKeyMasked})</span>
+                  )}
+                </span>
+                <input
+                  dir="ltr"
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder={settings.hasApiKey ? 'اتركه فارغاً للإبقاء على المفتاح المحفوظ' : 'sk-or-v1-...'}
+                  className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-slate-100"
+                />
+              </label>
+            ) : (
+              <div className="space-y-1.5 text-xs">
+                <span className="text-slate-300 block">تهيئة Google Gemini</span>
+                <div className="bg-[#0B0F17] border border-slate-800 rounded-lg px-3 py-2.5 text-xs">
+                  {settings.hasGeminiEnvKey ? (
+                    <span className="text-emerald-400 font-medium">
+                      تم رصد GEMINI_API_KEY على الخادم بنجاح
+                    </span>
+                  ) : (
+                    <span className="text-amber-300">
+                      يُقرأ GEMINI_API_KEY تلقائياً من ملف <code dir="ltr" className="font-mono">.env</code> على الخادم أو من Secrets
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
 
             <label className="space-y-1.5 text-xs">
               <span className="text-slate-300 block">النموذج المختار</span>
@@ -245,30 +286,32 @@ export function BrowserSettingsViews({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-            <label className="flex items-center gap-3 bg-[#0B0F17] border border-slate-800 rounded-lg p-3.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={freeModelsOnly}
-                onChange={(e) => setFreeModelsOnly(e.target.checked)}
-                className="rounded border-slate-600"
-              />
-              <div className="text-xs">
-                <span className="block text-slate-100 font-semibold">النماذج المجانية فقط (:free)</span>
-                <span className="text-slate-400">يمنع اختيار أو استدعاء أي نموذج مدفوع تلقائياً</span>
+            {aiProvider === 'OpenRouter' ? (
+              <label className="flex items-center gap-3 bg-[#0B0F17] border border-slate-800 rounded-lg p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={freeModelsOnly}
+                  onChange={(e) => setFreeModelsOnly(e.target.checked)}
+                  className="rounded border-slate-600"
+                />
+                <div className="text-xs">
+                  <span className="block text-slate-100 font-semibold">النماذج المجانية فقط (:free)</span>
+                  <span className="text-slate-400">يمنع اختيار أو استدعاء أي نموذج مدفوع تلقائياً</span>
+                </div>
+              </label>
+            ) : (
+              <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-3.5 text-xs text-slate-300">
+                <span className="block text-slate-100 font-semibold">تشغيل Google Gemini على الخادم المحلي</span>
+                <span className="text-slate-400">
+                  عند التشغيل على جهازك في Windows ضع <code dir="ltr" className="font-mono">GEMINI_API_KEY</code> داخل ملف <code dir="ltr" className="font-mono">.env</code> ثم اضغط حفظ واختبار الاتصال.
+                </span>
               </div>
-            </label>
+            )}
 
-            <label className="space-y-1.5 text-xs">
-              <span className="text-slate-300 block">الحد الأقصى للطلبات اليومية</span>
-              <input
-                type="number"
-                min={1}
-                max={500}
-                value={dailyLimit}
-                onChange={(e) => setDailyLimit(e.target.value)}
-                className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-100"
-              />
-            </label>
+            <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-3.5 text-xs">
+              <span className="block text-slate-100 font-semibold">الحد اليومي للطلبات على المنصة</span>
+              <span className="text-emerald-400">غير محدود — تم إلغاء الحد اليومي للطلبات</span>
+            </div>
           </div>
 
           {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
@@ -289,10 +332,10 @@ export function BrowserSettingsViews({
               disabled={busyAction === 'ai_test'}
               className="px-5 py-2.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap"
             >
-              اختبار اتصال OpenRouter
+              اختبار اتصال {aiProvider}
             </button>
 
-            {settings.hasApiKey && (
+            {aiProvider === 'OpenRouter' && settings.hasApiKey && (
               <button
                 type="button"
                 onClick={handleClearKey}
@@ -311,7 +354,7 @@ export function BrowserSettingsViews({
           <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4">
             <span className="text-xs text-slate-400 block">الطلبات اليوم</span>
             <span className="text-lg font-bold font-mono tabular-nums text-slate-100">
-              {settings.requestsToday} / {settings.dailyRequestLimit}
+              {settings.requestsToday} <span className="text-xs font-normal text-emerald-400">(بدون حد)</span>
             </span>
           </div>
           <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4">

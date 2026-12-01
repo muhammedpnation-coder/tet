@@ -217,6 +217,7 @@ export function useQureoStore() {
   };
 
   const saveAiSettings = async (payload: {
+    aiProvider?: 'OpenRouter' | 'Google Gemini';
     apiKey?: string;
     clearApiKey?: boolean;
     selectedModel?: string;
@@ -241,9 +242,9 @@ export function useQureoStore() {
     return res;
   };
 
-  const fetchModels = async (freeOnly: boolean) => {
+  const fetchModels = async (freeOnly: boolean, provider: 'OpenRouter' | 'Google Gemini' = 'OpenRouter') => {
     const res = await requestJson<{ models: AIModelOption[] }>(
-      `/api/ai/models?freeOnly=${freeOnly ? 'true' : 'false'}`
+      `/api/ai/models?freeOnly=${freeOnly ? 'true' : 'false'}&provider=${encodeURIComponent(provider)}`
     );
     return res.models;
   };

@@ -32,6 +32,21 @@ class TestSecretStorage(unittest.TestCase):
         self.assertEqual(secrets_store.unprotect_secret("enc:abcd"), "")
         self.assertEqual(secrets_store.mask_api_key(secret), "sk-or-...7890")
 
+    def test_gemini_env_key_lookup(self):
+        import os
+
+        orig = os.environ.get("GEMINI_API_KEY")
+        try:
+            os.environ["GEMINI_API_KEY"] = "MY_GEMINI_API_KEY"
+            self.assertEqual(secrets_store.get_gemini_api_key(), "")
+            os.environ["GEMINI_API_KEY"] = "test-gemini-env-value"
+            self.assertEqual(secrets_store.get_gemini_api_key(), "test-gemini-env-value")
+        finally:
+            if orig is None:
+                os.environ.pop("GEMINI_API_KEY", None)
+            else:
+                os.environ["GEMINI_API_KEY"] = orig
+
 
 class TestDatabasePersistence(unittest.TestCase):
     def setUp(self):

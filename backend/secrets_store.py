@@ -179,3 +179,27 @@ def mask_api_key(plaintext: str) -> str:
     if len(plaintext) <= 10:
         return "*" * len(plaintext)
     return f"{plaintext[:6]}...{plaintext[-4:]}"
+
+
+def get_gemini_api_key() -> str:
+    env_val = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env_val and env_val != "MY_GEMINI_API_KEY":
+        return env_val
+
+    env_file = Path(__file__).resolve().parent.parent / ".env"
+    if not env_file.is_file():
+        return ""
+
+    try:
+        for raw_line in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            if key.strip() == "GEMINI_API_KEY":
+                cleaned = val.strip().strip('"').strip("'").strip()
+                if cleaned and cleaned != "MY_GEMINI_API_KEY":
+                    return cleaned
+    except OSError:
+        return ""
+    return ""

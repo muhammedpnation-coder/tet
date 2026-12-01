@@ -15,6 +15,7 @@ from .database import (
     log_activity,
     utc_now,
 )
+from .gemini_client import DEFAULT_GEMINI_MODEL, GeminiProvider, is_valid_gemini_model
 from .openrouter_client import OpenRouterProvider, is_model_free
 from .sandbox import inspect_code_syntax
 from .schemas import (
@@ -30,7 +31,7 @@ from .schemas import (
     SandboxTestRequest,
     is_allowed_qureo_url,
 )
-from .secrets_store import protect_secret, unprotect_secret
+from .secrets_store import get_gemini_api_key, protect_secret, unprotect_secret
 
 init_db()
 
@@ -87,6 +88,7 @@ ws_manager = ConnectionManager()
 agent_engine = AgentEngine()
 agent_engine.set_broadcaster(ws_manager.broadcast_dashboards)
 openrouter = OpenRouterProvider()
+gemini_provider = GeminiProvider()
 
 
 @app.get("/api/health")
@@ -348,17 +350,33 @@ async def update_ai_settings(req: AISettingsRequest):
     now = utc_now()
     with get_db() as conn:
         current = dict(conn.execute("SELECT * FROM settings WHERE id = 1").fetchone())
+        provider = req.aiProvider or current["ai_provider"] or "OpenRouter"
         free_only = bool(current["free_models_only"]) if req.freeModelsOnly is None else req.freeModelsOnly
-        model = (req.selectedModel or current["selected_model"]).strip()
 
-        if free_only and not is_model_free(model):
+        if req.selectedModel and req.selectedModel.strip():
+            model = req.selectedModel.strip()
+        elif provider == "Google Gemini" and not is_valid_gemini_model(current["selected_model"]):
+            model = DEFAULT_GEMINI_MODEL
+        elif provider == "OpenRouter" and is_valid_gemini_model(current["selected_model"]):
+            model = "meta-llama/llama-3.3-70b-instruct:free"
+        else:
+            model = current["selected_model"]
+
+        if provider == "OpenRouter" and free_only and not is_model_free(model):
             raise HTTPException(
                 status_code=400,
                 detail="وضع النماذج المجانية فقط مفعّل. يجب اختيار نموذج مجاني ينتهي بـ :free.",
             )
+        if provider == "Google Gemini" and not is_valid_gemini_model(model):
+            raise HTTPException(
+                status_code=400,
+                detail="اسم نموذج Google Gemini غير صالح أو متوقف.",
+            )
 
         stored_key = current["openrouter_api_key"]
         ai_connected = current["ai_connected"]
+        if req.aiProvider and req.aiProvider != current["ai_provider"]:
+            ai_connected = 0
         if req.clearApiKey:
             stored_key = ""
             ai_connected = 0
@@ -366,10 +384,11 @@ async def update_ai_settings(req: AISettingsRequest):
             stored_key = protect_secret(req.apiKey.strip())
             ai_connected = 0
 
-        limit = req.dailyRequestLimit or current["daily_request_limit"]
+        limit = 0 if req.dailyRequestLimit is None else req.dailyRequestLimit
         conn.execute(
             """
             UPDATE settings SET
+                ai_provider = ?,
                 openrouter_api_key = ?,
                 selected_model = ?,
                 free_models_only = ?,
@@ -378,9 +397,9 @@ async def update_ai_settings(req: AISettingsRequest):
                 updated_at = ?
             WHERE id = 1
             """,
-            (stored_key, model, 1 if free_only else 0, limit, ai_connected, now),
+            (provider, stored_key, model, 1 if free_only else 0, limit, ai_connected, now),
         )
-    log_activity("ai_settings", "تم تحديث إعدادات OpenRouter بأمان على الخادم")
+    log_activity("ai_settings", f"تم تحديث إعدادات مزود الذكاء الاصطناعي ({provider})")
     await ws_manager.broadcast_state()
     return get_full_state()
 
@@ -390,11 +409,17 @@ async def test_ai_connection():
     now = utc_now()
     with get_db() as conn:
         s = dict(conn.execute("SELECT * FROM settings WHERE id = 1").fetchone())
-    try:
-        raw_key = unprotect_secret(s["openrouter_api_key"])
-    except Exception:
-        raw_key = ""
-    res = await openrouter.test_connection(raw_key)
+
+    provider = s.get("ai_provider") or "OpenRouter"
+    if provider == "Google Gemini":
+        res = await gemini_provider.test_connection(get_gemini_api_key())
+    else:
+        try:
+            raw_key = unprotect_secret(s["openrouter_api_key"])
+        except Exception:
+            raw_key = ""
+        res = await openrouter.test_connection(raw_key)
+
     with get_db() as conn:
         conn.execute(
             "UPDATE settings SET ai_connected = ?, updated_at = ? WHERE id = 1",
@@ -411,7 +436,10 @@ async def test_ai_connection():
 
 
 @app.get("/api/ai/models")
-async def get_ai_models(freeOnly: bool = True):
+async def get_ai_models(freeOnly: bool = True, provider: str = "OpenRouter"):
+    if provider == "Google Gemini":
+        models = await gemini_provider.list_models(free_only=freeOnly, api_key=get_gemini_api_key())
+        return {"models": models}
     models = await openrouter.list_models(free_only=freeOnly)
     return {"models": models}
 

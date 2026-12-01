@@ -160,9 +160,11 @@ export function AIAssistantView({
       {!state.settings.aiConnected && (
         <div className="bg-[#111827] border border-amber-500/30 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-0.5 text-sm">
-            <p className="font-semibold text-amber-300">مزود OpenRouter غير متصل حالياً</p>
+            <p className="font-semibold text-amber-300">
+              مزود الذكاء الاصطناعي ({state.settings.aiProvider}) غير متصل حالياً
+            </p>
             <p className="text-xs text-slate-300">
-              يمكنك استخدام استخراج المتطلبات المحلي وفحص صياغة الأكواد مباشرة، أو ربط OpenRouter لتوليد الحلول والشروحات.
+              يمكنك استخدام استخراج المتطلبات المحلي وفحص صياغة الأكواد مباشرة، أو ربط OpenRouter / Google Gemini لتوليد الحلول والشروحات.
             </p>
           </div>
           <button
@@ -170,7 +172,7 @@ export function AIAssistantView({
             onClick={() => onNavigate('settings')}
             className="px-4 py-2 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-200 border border-amber-500/30 hover:bg-amber-500/30 whitespace-nowrap"
           >
-            إعداد OpenRouter
+            إعدادات الذكاء الاصطناعي
           </button>
         </div>
       )}

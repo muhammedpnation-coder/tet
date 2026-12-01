@@ -26,6 +26,7 @@ export interface AppSettings {
   aiProvider: string;
   aiConnected: boolean;
   hasApiKey: boolean;
+  hasGeminiEnvKey?: boolean;
   apiKeyMasked: string;
   secretStorageMode?: string;
   selectedModel: string;

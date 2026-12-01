@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from .secrets_store import (
+    get_gemini_api_key,
     get_storage_backend_name,
     mask_api_key,
     protect_secret,
@@ -49,7 +50,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 openrouter_api_key TEXT NOT NULL DEFAULT '',
                 selected_model TEXT NOT NULL DEFAULT 'meta-llama/llama-3.3-70b-instruct:free',
                 free_models_only INTEGER NOT NULL DEFAULT 1,
-                daily_request_limit INTEGER NOT NULL DEFAULT 50,
+                daily_request_limit INTEGER NOT NULL DEFAULT 0,
                 requests_today INTEGER NOT NULL DEFAULT 0,
                 tokens_today INTEGER NOT NULL DEFAULT 0,
                 last_usage_date TEXT NOT NULL DEFAULT '',
@@ -145,7 +146,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 free_models_only, daily_request_limit, requests_today,
                 tokens_today, last_usage_date, updated_at
             ) VALUES (1, 3, NULL, 1, 3, 1, 'Google Chrome', 'OpenRouter', 0, '',
-                      'meta-llama/llama-3.3-70b-instruct:free', 1, 50, 0, 0, ?, ?)
+                      'meta-llama/llama-3.3-70b-instruct:free', 1, 0, 0, 0, ?, ?)
             """,
             (today, now),
         )
@@ -338,6 +339,7 @@ def get_full_state(db_path: Path = DB_PATH) -> Dict[str, Any]:
                 "aiProvider": s["ai_provider"],
                 "aiConnected": bool(s["ai_connected"]),
                 "hasApiKey": bool(raw_key),
+                "hasGeminiEnvKey": bool(get_gemini_api_key()),
                 "apiKeyMasked": mask_api_key(raw_key),
                 "secretStorageMode": get_storage_backend_name(),
                 "selectedModel": s["selected_model"],

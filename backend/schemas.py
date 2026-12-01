@@ -78,11 +78,12 @@ class SandboxTestRequest(BaseModel):
 
 
 class AISettingsRequest(BaseModel):
+    aiProvider: Optional[Literal["OpenRouter", "Google Gemini"]] = None
     apiKey: Optional[str] = Field(default=None, max_length=300)
     clearApiKey: bool = False
     selectedModel: Optional[str] = Field(default=None, max_length=160)
     freeModelsOnly: Optional[bool] = None
-    dailyRequestLimit: Optional[int] = Field(default=None, ge=1, le=500)
+    dailyRequestLimit: Optional[int] = Field(default=None, ge=0)
 
 
 class ExtensionMessage(BaseModel):
