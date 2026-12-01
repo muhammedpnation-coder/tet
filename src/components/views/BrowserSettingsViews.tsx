@@ -1,0 +1,320 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { CheckCircle2, Chrome, KeyRound, ShieldAlert } from 'lucide-react';
+import type { AIModelOption, DashboardState } from '../../types';
+
+interface BrowserSettingsProps {
+  mode: 'browser' | 'settings';
+  state: DashboardState;
+  busyAction: string | null;
+  onSaveAiSettings: (payload: {
+    apiKey?: string;
+    clearApiKey?: boolean;
+    selectedModel?: string;
+    freeModelsOnly?: boolean;
+    dailyRequestLimit?: number;
+  }) => Promise<unknown>;
+  onTestAiConnection: () => Promise<{ test: { connected: boolean; message: string; label?: string } }>;
+  onFetchModels: (freeOnly: boolean) => Promise<AIModelOption[]>;
+}
+
+export function BrowserSettingsViews({
+  mode,
+  state,
+  busyAction,
+  onSaveAiSettings,
+  onTestAiConnection,
+  onFetchModels,
+}: BrowserSettingsProps) {
+  const { agent, settings } = state;
+
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [selectedModel, setSelectedModel] = useState(settings.selectedModel);
+  const [freeModelsOnly, setFreeModelsOnly] = useState(settings.freeModelsOnly);
+  const [dailyLimit, setDailyLimit] = useState(String(settings.dailyRequestLimit));
+  const [models, setModels] = useState<AIModelOption[]>([]);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mode === 'settings') {
+      onFetchModels(freeModelsOnly)
+        .then(setModels)
+        .catch(() => {});
+    }
+  }, [mode, freeModelsOnly, onFetchModels]);
+
+  async function handleSaveAi(e: FormEvent) {
+    e.preventDefault();
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      await onSaveAiSettings({
+        apiKey: apiKeyInput.trim() || undefined,
+        selectedModel,
+        freeModelsOnly,
+        dailyRequestLimit: Number(dailyLimit) || 50,
+      });
+      setApiKeyInput('');
+      setFeedback('تم حفظ إعدادات OpenRouter بأمان على الخادم المحلي فقط.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'تعذر حفظ الإعدادات.');
+    }
+  }
+
+  async function handleTestConnection() {
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const res = await onTestAiConnection();
+      if (res.test.connected) {
+        setFeedback(res.test.message);
+      } else {
+        setErrorMsg(res.test.message);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'فشل اختبار الاتصال.');
+    }
+  }
+
+  async function handleClearKey() {
+    setFeedback(null);
+    setErrorMsg(null);
+    await onSaveAiSettings({ clearApiKey: true });
+    setFeedback('تم مسح مفتاح API من الخادم.');
+  }
+
+  if (mode === 'browser') {
+    return (
+      <div className="space-y-6">
+        <section className="bg-[#111827] border border-slate-800/90 rounded-xl p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-3">
+            <div className="flex items-center gap-2.5">
+              <Chrome className="w-5 h-5 text-blue-400" />
+              <div>
+                <h2 className="text-base font-semibold text-slate-100">حالة إضافة QUREO Agent Connector</h2>
+                <p className="text-xs text-slate-400">جسر تواصل محلي مقتصر على متصفح Google Chrome ونطاق QUREO</p>
+              </div>
+            </div>
+            <span
+              className={`text-xs font-semibold ${
+                agent.extensionConnected ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {agent.extensionConnected ? 'متصل بالمتصفح' : 'غير متصل'}
+            </span>
+          </div>
+
+          <dl className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4 space-y-1">
+              <dt className="text-xs text-slate-400">التبويب النشط</dt>
+              <dd className="text-slate-100 font-medium truncate">{agent.activeTabTitle || 'لا يوجد تبويب متصل'}</dd>
+            </div>
+            <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4 space-y-1">
+              <dt className="text-xs text-slate-400">رابط النطاق</dt>
+              <dd dir="ltr" className="text-slate-200 font-mono text-xs truncate text-right">
+                {agent.activeTabUrl || '—'}
+              </dd>
+            </div>
+            <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4 space-y-1">
+              <dt className="text-xs text-slate-400">حالة الإيقاف المؤقت من الإضافة</dt>
+              <dd className="text-slate-100">{agent.extensionPaused ? 'متوقفة مؤقتاً' : 'نشطة'}</dd>
+            </div>
+            <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4 space-y-1">
+              <dt className="text-xs text-slate-400">حماية الاختبارات الرسمية</dt>
+              <dd className={agent.examDetected ? 'text-red-400 font-semibold' : 'text-emerald-400'}>
+                {agent.examDetected ? 'تم رصد صفحة اختبار — محظور' : 'آمن — وضع التدريب المصرح به'}
+              </dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="bg-[#111827] border border-slate-800/90 rounded-xl p-6 space-y-4">
+          <h3 className="text-base font-semibold text-slate-100 border-b border-slate-800 pb-3">
+            خطوات تثبيت إضافة Chrome على Windows 11
+          </h3>
+          <ol className="space-y-2.5 text-sm text-slate-300 list-decimal list-inside">
+            <li>
+              افتح متصفح Google Chrome وانتقل إلى العنوان{' '}
+              <code dir="ltr" className="bg-[#0B0F17] px-2 py-0.5 rounded text-blue-300 font-mono text-xs">
+                chrome://extensions
+              </code>
+            </li>
+            <li>فعّل خيار وضع المطور (Developer mode) في أعلى الصفحة.</li>
+            <li>
+              اضغط على زر تحميل إضافة غير مضغوطة (Load unpacked) واختر مجلد{' '}
+              <code dir="ltr" className="bg-[#0B0F17] px-2 py-0.5 rounded text-blue-300 font-mono text-xs">
+                extension
+              </code>{' '}
+              داخل مجلد المشروع.
+            </li>
+            <li>
+              افتح درس التدريب على منصة QUREO، ثم اضغط على أيقونة الإضافة وحدد المنفذ{' '}
+              <code dir="ltr" className="font-mono text-xs text-slate-100">8000</code> (أو منفذ التشغيل الحالي) ثم اضغط
+              اتصال.
+            </li>
+          </ol>
+          <p className="text-xs text-slate-400 pt-2">
+            الإضافة تستخدم أقل صلاحيات ممكنة (activeTab و storage) ومقيدة بنطاقات QUREO و localhost فقط، ولا تقرأ كلمات
+            المرور أو رموز الجلسة مطلقاً.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
+  // AI Settings View
+  return (
+    <div className="space-y-6">
+      <section className="bg-[#111827] border border-slate-800/90 rounded-xl p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <KeyRound className="w-5 h-5 text-blue-400" />
+            <div>
+              <h2 className="text-base font-semibold text-slate-100">إعدادات مزود الذكاء الاصطناعي (OpenRouter)</h2>
+              <p className="text-xs text-slate-400">
+                يُحفظ مفتاح API على الخادم الخلفي فقط ولا يظهر في كود المتصفح مطلقاً.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            {settings.aiConnected ? (
+              <span className="flex items-center gap-1.5 text-emerald-400">
+                <CheckCircle2 className="w-4 h-4" />
+                <span>متصل</span>
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-slate-400">
+                <ShieldAlert className="w-4 h-4 text-amber-400" />
+                <span>غير متصل مبدئياً</span>
+              </span>
+            )}
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveAi} className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <label className="space-y-1.5 text-xs">
+              <span className="text-slate-300 block">
+                مفتاح OpenRouter API{' '}
+                {settings.hasApiKey && (
+                  <span className="font-mono text-emerald-400">({settings.apiKeyMasked})</span>
+                )}
+              </span>
+              <input
+                dir="ltr"
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder={settings.hasApiKey ? 'اتركه فارغاً للإبقاء على المفتاح المحفوظ' : 'sk-or-v1-...'}
+                className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-slate-100"
+              />
+            </label>
+
+            <label className="space-y-1.5 text-xs">
+              <span className="text-slate-300 block">النموذج المختار</span>
+              <select
+                dir="ltr"
+                value={selectedModel}
+                onChange={(e) => setSelectedModel(e.target.value)}
+                className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-slate-100"
+              >
+                {!models.some((m) => m.id === selectedModel) && (
+                  <option value={selectedModel}>{selectedModel}</option>
+                )}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.id} {m.isFree ? '(free)' : '(paid)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+            <label className="flex items-center gap-3 bg-[#0B0F17] border border-slate-800 rounded-lg p-3.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={freeModelsOnly}
+                onChange={(e) => setFreeModelsOnly(e.target.checked)}
+                className="rounded border-slate-600"
+              />
+              <div className="text-xs">
+                <span className="block text-slate-100 font-semibold">النماذج المجانية فقط (:free)</span>
+                <span className="text-slate-400">يمنع اختيار أو استدعاء أي نموذج مدفوع تلقائياً</span>
+              </div>
+            </label>
+
+            <label className="space-y-1.5 text-xs">
+              <span className="text-slate-300 block">الحد الأقصى للطلبات اليومية</span>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={dailyLimit}
+                onChange={(e) => setDailyLimit(e.target.value)}
+                className="w-full bg-[#0B0F17] border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-100"
+              />
+            </label>
+          </div>
+
+          {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
+          {feedback && <p className="text-xs text-emerald-400">{feedback}</p>}
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <button
+              type="submit"
+              disabled={busyAction === 'ai_settings'}
+              className="px-5 py-2.5 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-500 transition-colors whitespace-nowrap"
+            >
+              حفظ الإعدادات
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTestConnection}
+              disabled={busyAction === 'ai_test'}
+              className="px-5 py-2.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700 transition-colors whitespace-nowrap"
+            >
+              اختبار اتصال OpenRouter
+            </button>
+
+            {settings.hasApiKey && (
+              <button
+                type="button"
+                onClick={handleClearKey}
+                className="px-4 py-2.5 rounded-lg text-xs font-semibold text-red-300 border border-red-500/30 hover:bg-red-600/15 transition-colors whitespace-nowrap"
+              >
+                إزالة المفتاح
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section className="bg-[#111827] border border-slate-800/90 rounded-xl p-6">
+        <h3 className="text-sm font-semibold text-slate-100 mb-4">تتبع الاستهلاك اليومي</h3>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
+          <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4">
+            <span className="text-xs text-slate-400 block">الطلبات اليوم</span>
+            <span className="text-lg font-bold font-mono tabular-nums text-slate-100">
+              {settings.requestsToday} / {settings.dailyRequestLimit}
+            </span>
+          </div>
+          <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4">
+            <span className="text-xs text-slate-400 block">الرموز المستخدمة اليوم (Tokens)</span>
+            <span className="text-lg font-bold font-mono tabular-nums text-slate-100">
+              {settings.tokensToday}
+            </span>
+          </div>
+          <div className="bg-[#0B0F17] border border-slate-800 rounded-lg p-4">
+            <span className="text-xs text-slate-400 block">سياسة النماذج</span>
+            <span className="text-sm font-semibold text-emerald-400">
+              {settings.freeModelsOnly ? 'مجاني فقط (:free)' : 'مخصص'}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}

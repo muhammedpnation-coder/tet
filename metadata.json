@@ -1,0 +1,6 @@
+{
+  "name": "QUREO AI Agent",
+  "description": "مساعد تعليمي ذكي ومستقل لتدريبات QUREO مع إضافة Chrome وجسر اتصال محلي وآلية اختبار برمجي مقيدة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

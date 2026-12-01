@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>QUREO Agent Connector</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div>
+          <h1 class="title">QUREO Agent Connector</h1>
+          <p class="subtitle">جسر محلي آمن للتدريبات المصرح بها</p>
+        </div>
+        <span id="activityDot" class="dot dot-idle" title="مؤشر النشاط"></span>
+      </header>
+
+      <section class="panel">
+        <div class="row">
+          <span class="label">حالة الاتصال</span>
+          <span id="connStatus" class="value">غير متصل</span>
+        </div>
+        <div class="row">
+          <span class="label">التبويب النشط</span>
+          <span id="tabStatus" class="value truncate">جاري الفحص...</span>
+        </div>
+        <div class="row">
+          <span class="label">النشاط الحالي</span>
+          <span id="activityText" class="value muted">جاهز</span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <label class="field-label" for="portInput">منفذ لوحة التحكم المحلية (Localhost)</label>
+        <div class="port-row">
+          <input id="portInput" type="number" min="1024" max="65535" value="8000" />
+          <button id="savePortBtn" class="btn btn-secondary">حفظ المنفذ</button>
+        </div>
+      </section>
+
+      <section class="confirm-box">
+        <label class="checkbox-row">
+          <input id="confirmCheckbox" type="checkbox" />
+          <span>أؤكد إرسال نص التمرين الظاهر إلى لوحة التحكم المحلية فقط (بدون اختبارات رسمية).</span>
+        </label>
+      </section>
+
+      <div class="actions">
+        <button id="connectBtn" class="btn btn-primary">اتصال باللوحة المحلية</button>
+        <button id="extractBtn" class="btn btn-accent">قراءة وإرسال التمرين</button>
+        <div class="split-actions">
+          <button id="pauseBtn" class="btn btn-secondary">إيقاف مؤقت</button>
+          <button id="disconnectBtn" class="btn btn-danger">قطع الاتصال</button>
+        </div>
+      </div>
+
+      <p id="feedback" class="feedback"></p>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

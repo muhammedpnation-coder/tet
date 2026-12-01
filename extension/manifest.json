@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "QUREO Agent Connector",
+  "version": "1.0.0",
+  "description": "إضافة محلية لقراءة نصوص الدروس والتمارين المصرح بها من منصة QUREO وإرسالها إلى لوحة التحكم المحلية فقط.",
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.qureo.jp/*",
+    "https://*.qureo.education/*",
+    "https://*.qureo.tech/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.qureo.jp/*",
+        "https://*.qureo.education/*",
+        "https://*.qureo.tech/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "QUREO Agent Connector"
+  }
+}
